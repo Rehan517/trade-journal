@@ -81,3 +81,20 @@ export type {
   PutSymbolRequest,
   SymbolSetting,
 } from './symbols.js';
+export {
+  CreateTagRequestSchema,
+  ListTagsResponseSchema,
+  RenameTagRequestSchema,
+  TagKindSchema,
+  TagNameSchema,
+  TagSchema,
+  resolveTags,
+  tagNameKey,
+} from './tags.js';
+export type {
+  CreateTagRequest,
+  ListTagsResponse,
+  RenameTagRequest,
+  Tag,
+  TagKind,
+} from './tags.js';

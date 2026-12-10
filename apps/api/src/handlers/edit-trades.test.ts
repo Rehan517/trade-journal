@@ -498,3 +498,94 @@ describe('update after delete', () => {
     expect(res.statusCode).toBe(204);
   });
 });
+
+describe('trade tag fields', () => {
+  const T1 = '3f1c2b9e-8a4d-4c6e-9b1a-2d5e7f8a9b0c';
+  const T2 = '4f1c2b9e-8a4d-4c6e-9b1a-2d5e7f8a9b0c';
+  const T3 = '5f1c2b9e-8a4d-4c6e-9b1a-2d5e7f8a9b0c';
+
+  it('creates with tag ids (lowercased, order kept) and a mindset, and gets them back', async () => {
+    const env = makeEnv();
+    const a = await create(env, 'a', {
+      ...exampleA,
+      setupTagIds: [T2.toUpperCase(), T1],
+      mistakeTagIds: [T3],
+      mindset: ' calm ',
+    });
+    expect(a.setupTagIds).toEqual([T2, T1]);
+    expect(a.mistakeTagIds).toEqual([T3]);
+    expect(a.mindset).toBe(' calm ');
+    expect(parse(await getTrade(env, 'a', a.id))).toEqual(a);
+    expect(await listFor(env, 'a')).toEqual([a]);
+  });
+
+  it('defaults to empty arrays and no mindset', async () => {
+    const env = makeEnv();
+    const a = await create(env, 'a', exampleA);
+    expect(a.setupTagIds).toEqual([]);
+    expect(a.mistakeTagIds).toEqual([]);
+    expect(a.mindset).toBeUndefined();
+  });
+
+  it('PATCH replaces arrays, [] clears them and null removes the mindset', async () => {
+    const env = makeEnv();
+    const a = await create(env, 'a', {
+      ...exampleA,
+      setupTagIds: [T1, T2],
+      mistakeTagIds: [T3],
+      mindset: 'calm',
+    });
+    env.setNow('2026-11-20T00:00:00.000Z');
+    const replaced = TradeViewSchema.parse(
+      parse(await patch(env, 'a', a.id, { setupTagIds: [T3] })),
+    );
+    expect(replaced.setupTagIds).toEqual([T3]);
+    expect(replaced.mistakeTagIds).toEqual([T3]);
+    expect(replaced.mindset).toBe('calm');
+    const cleared = TradeViewSchema.parse(
+      parse(
+        await patch(env, 'a', a.id, {
+          setupTagIds: [],
+          mistakeTagIds: [],
+          mindset: null,
+        }),
+      ),
+    );
+    expect(cleared.setupTagIds).toEqual([]);
+    expect(cleared.mistakeTagIds).toEqual([]);
+    expect(cleared.mindset).toBeUndefined();
+    expect(parse(await getTrade(env, 'a', a.id))).toEqual(cleared);
+  });
+
+  const many = Array.from(
+    { length: 11 },
+    (_, i) => `00000000-0000-4000-8000-0000000000${10 + i}`,
+  );
+  const bad: [string, Record<string, unknown>][] = [
+    ['11 ids', { setupTagIds: many }],
+    ['a repeated id', { mistakeTagIds: [T1, T1] }],
+    ['a repeat in two cases', { setupTagIds: [T1, T1.toUpperCase()] }],
+    ['a non-UUID', { setupTagIds: ['nope'] }],
+    ['a 281-character mindset', { mindset: 'a'.repeat(281) }],
+  ];
+
+  it.each(bad)('POST answers 400 Invalid trade for %s', async (_n, extra) => {
+    const env = makeEnv();
+    const res = (await env.create(
+      as('a', { body: JSON.stringify({ ...exampleA, ...extra }) }),
+    )) as Res;
+    expect(res.statusCode).toBe(400);
+    expect((parse(res) as { message: string }).message).toBe('Invalid trade');
+  });
+
+  it.each([...bad, ['null setupTagIds', { setupTagIds: null }] as const])(
+    'PATCH answers 400 Invalid trade for %s',
+    async (_n, extra) => {
+      const env = makeEnv();
+      const a = await create(env, 'a', exampleA);
+      const res = await patch(env, 'a', a.id, extra);
+      expect(res.statusCode).toBe(400);
+      expect((parse(res) as { message: string }).message).toBe('Invalid trade');
+    },
+  );
+});

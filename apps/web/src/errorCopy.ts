@@ -7,7 +7,12 @@
 
 import type { CreateTradeRequestInput } from '@trade-journal/shared';
 
-export type FieldName = keyof CreateTradeRequestInput;
+// The tag and mindset fields exist on the request but aren't form fields yet;
+// #12 adds them to the form and to ORDER below, and removes this exclusion.
+export type FieldName = Exclude<
+  keyof CreateTradeRequestInput,
+  'setupTagIds' | 'mistakeTagIds' | 'mindset'
+>;
 
 /** Reading order, which is also DOM order and Tab order at every width. */
 const ORDER = [

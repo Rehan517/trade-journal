@@ -469,3 +469,47 @@ describe('TradeInput', () => {
     expect(TradeSchema.parse(input).fees).toBe('0');
   });
 });
+
+describe('tag fields', () => {
+  const A = '3f1c2b9e-8a4d-4c6e-9b1a-2d5e7f8a9b0c';
+  const issue = (extra: object) => {
+    const r = TradeSchema.safeParse({ ...openTrade, ...extra });
+    return r.success ? undefined : r.error.issues[0];
+  };
+
+  it('defaults the arrays to [] and leaves mindset out', () => {
+    const t = TradeSchema.parse(openTrade);
+    expect(t.setupTagIds).toEqual([]);
+    expect(t.mistakeTagIds).toEqual([]);
+    expect(t.mindset).toBeUndefined();
+  });
+  it('lowercases ids and keeps order', () => {
+    const b = A.replace('3f1c', '4f1c');
+    const t = TradeSchema.parse({
+      ...openTrade,
+      setupTagIds: [A.toUpperCase(), b],
+    });
+    expect(t.setupTagIds).toEqual([A, b]);
+  });
+  it('rejects 11 ids, repeats (also across case) and non-UUIDs', () => {
+    const many = Array.from(
+      { length: 11 },
+      (_, i) => `00000000-0000-4000-8000-0000000000${10 + i}`,
+    );
+    expect(issue({ mistakeTagIds: many })).toMatchObject({
+      path: ['mistakeTagIds'],
+      message: 'Use at most 10 tags',
+    });
+    expect(issue({ setupTagIds: [A, A.toUpperCase()] })).toMatchObject({
+      path: ['setupTagIds'],
+      message: 'Each tag can only be added once',
+    });
+    expect(issue({ setupTagIds: ['nope'] })?.path).toEqual(['setupTagIds', 0]);
+  });
+  it('limits mindset to 280 characters', () => {
+    expect(
+      TradeSchema.safeParse({ ...openTrade, mindset: 'a'.repeat(280) }).success,
+    ).toBe(true);
+    expect(issue({ mindset: 'a'.repeat(281) })?.path).toEqual(['mindset']);
+  });
+});

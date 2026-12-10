@@ -262,7 +262,7 @@ describe('InfraStack web hosting', () => {
     // data. It was renamed from 'Trades' to add the byOpenedAt LSI. Only
     // change it on purpose.
     const tables = template.findResources('AWS::DynamoDB::GlobalTable');
-    template.resourceCountIs('AWS::DynamoDB::GlobalTable', 2);
+    template.resourceCountIs('AWS::DynamoDB::GlobalTable', 3);
     const ids = Object.keys(tables).filter((id) =>
       id.startsWith('TradesTable'),
     );

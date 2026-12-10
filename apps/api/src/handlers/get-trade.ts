@@ -17,12 +17,12 @@ export const makeHandler =
     if (userId === undefined) return unauthorized();
 
     const id = z.uuid().safeParse(event.pathParameters?.id);
-    if (!id.success) return notFound();
+    if (!id.success) return notFound('Trade not found');
 
     try {
       // Ids are stored lowercase (randomUUID); z.uuid() also accepts uppercase.
       const record = await store.get(userId, id.data.toLowerCase());
-      if (!record) return notFound();
+      if (!record) return notFound('Trade not found');
       return json(
         200,
         toTradeView(record.trade, record.createdAt, record.updatedAt),
