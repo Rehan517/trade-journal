@@ -765,7 +765,9 @@ reported in the PR.
 
 Vitest and Testing Library in `apps/web`, with a stubbed `fetch`. The web
 test script runs with `TZ=America/New_York`, so the local → UTC conversion
-is really tested (and covers a zone with DST).
+is really tested (and covers a zone with DST). It also sets
+`LC_ALL=en_US.UTF-8`, so dates format the same on every machine: an `en_AU`
+machine would otherwise write "19 Nov" where the tests expect "Nov 19".
 
 - **Submit, closed trade**: fill in worked example A (MES, future, long,
   pv 5, qty 2, 5000 → 5010, fees 1.24, stop 4995, times 09:30 → 09:45 local)
