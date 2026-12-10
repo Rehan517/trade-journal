@@ -24,6 +24,8 @@ export interface ApiProps {
   readonly table: dynamodb.ITableV2;
   /** Symbols table (point values); keys only, no indexes. */
   readonly symbolsTable: dynamodb.ITableV2;
+  /** Tags table (tags and name claims); keys only, no indexes. */
+  readonly tagsTable: dynamodb.ITableV2;
 }
 
 /**
@@ -113,6 +115,28 @@ export class Api extends Construct {
       symbolsEnv,
     );
 
+    const tagsEnv = { TABLE_NAME: props.tagsTable.tableName };
+    const listTagsFunction = makeFunction(
+      'ListTagsFunction',
+      'list-tags.ts',
+      tagsEnv,
+    );
+    const createTagFunction = makeFunction(
+      'CreateTagFunction',
+      'create-tag.ts',
+      tagsEnv,
+    );
+    const renameTagFunction = makeFunction(
+      'RenameTagFunction',
+      'rename-tag.ts',
+      tagsEnv,
+    );
+    const deleteTagFunction = makeFunction(
+      'DeleteTagFunction',
+      'delete-tag.ts',
+      tagsEnv,
+    );
+
     // One action each, on exactly one resource. No grant* helpers: they add
     // Scan, BatchGetItem and more. Query on an index is authorized against
     // the index ARN, so the list role gets no table-level permission.
@@ -165,6 +189,37 @@ export class Api extends Construct {
       new iam.PolicyStatement({
         actions: ['dynamodb:DeleteItem'],
         resources: [props.symbolsTable.tableArn],
+      }),
+    );
+
+    // TransactWriteItems is authorized by the PutItem and DeleteItem actions
+    // inside it, so no transact action is needed.
+    listTagsFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['dynamodb:Query'],
+        resources: [props.tagsTable.tableArn],
+      }),
+    );
+    createTagFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['dynamodb:PutItem'],
+        resources: [props.tagsTable.tableArn],
+      }),
+    );
+    renameTagFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'dynamodb:GetItem',
+          'dynamodb:PutItem',
+          'dynamodb:DeleteItem',
+        ],
+        resources: [props.tagsTable.tableArn],
+      }),
+    );
+    deleteTagFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['dynamodb:GetItem', 'dynamodb:DeleteItem'],
+        resources: [props.tagsTable.tableArn],
       }),
     );
 
@@ -286,6 +341,42 @@ export class Api extends Construct {
       integration: new integrations.HttpLambdaIntegration(
         'DeleteSymbolIntegration',
         deleteSymbolFunction,
+      ),
+    });
+
+    this.httpApi.addRoutes({
+      path: '/tags',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: new integrations.HttpLambdaIntegration(
+        'ListTagsIntegration',
+        listTagsFunction,
+      ),
+    });
+
+    this.httpApi.addRoutes({
+      path: '/tags',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: new integrations.HttpLambdaIntegration(
+        'CreateTagIntegration',
+        createTagFunction,
+      ),
+    });
+
+    this.httpApi.addRoutes({
+      path: '/tags/{id}',
+      methods: [apigwv2.HttpMethod.PATCH],
+      integration: new integrations.HttpLambdaIntegration(
+        'RenameTagIntegration',
+        renameTagFunction,
+      ),
+    });
+
+    this.httpApi.addRoutes({
+      path: '/tags/{id}',
+      methods: [apigwv2.HttpMethod.DELETE],
+      integration: new integrations.HttpLambdaIntegration(
+        'DeleteTagIntegration',
+        deleteTagFunction,
       ),
     });
 

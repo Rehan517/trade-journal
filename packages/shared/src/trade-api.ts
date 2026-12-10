@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  MindsetSchema,
+  TagIdsSchema,
   TradeFieldsSchema,
   checkTrade,
   compareInstants,
@@ -44,6 +46,9 @@ export const UpdateTradeRequestSchema = TradeFieldsSchema.omit({ id: true })
     plannedStop: PositiveDecimalStringSchema.nullable().optional(),
     plannedTarget: PositiveDecimalStringSchema.nullable().optional(),
     notes: z.string().max(5000).nullable().optional(),
+    setupTagIds: TagIdsSchema.optional(),
+    mistakeTagIds: TagIdsSchema.optional(),
+    mindset: MindsetSchema.nullable().optional(),
   })
   .strict()
   .refine((patch) => Object.values(patch).some((v) => v !== undefined), {

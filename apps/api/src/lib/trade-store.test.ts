@@ -155,6 +155,26 @@ describe('DynamoTradeStore.put', () => {
   });
 });
 
+describe('DynamoTradeStore.put tag fields', () => {
+  it('writes the tag arrays as lists of strings, empty as []', async () => {
+    const tagId = '00000000-0000-4000-8000-0000000000aa';
+    ddb.on(PutCommand).resolves({});
+    await store().put('a', {
+      ...record,
+      trade: {
+        ...trade,
+        setupTagIds: [tagId],
+        mistakeTagIds: [],
+        mindset: 'calm',
+      },
+    });
+    const item = ddb.commandCalls(PutCommand)[0]?.args[0].input.Item;
+    expect(item?.setupTagIds).toEqual([tagId]);
+    expect(item?.mistakeTagIds).toEqual([]);
+    expect(item?.mindset).toBe('calm');
+  });
+});
+
 describe('DynamoTradeStore.get', () => {
   it('uses the caller pk and the trade sk', async () => {
     ddb.on(GetCommand).resolves({ Item: storedItem('a') });
@@ -163,8 +183,24 @@ describe('DynamoTradeStore.get', () => {
       TableName: TABLE,
       Key: { pk: 'USER#a', sk: `TRADE#${ID}` },
     });
-    expect(res?.trade).toEqual(trade);
+    // An item stored before tags existed reads back with empty arrays.
+    expect(res?.trade).toEqual({
+      ...trade,
+      setupTagIds: [],
+      mistakeTagIds: [],
+    });
     expect(res?.createdAt).toBe(record.createdAt);
+  });
+
+  it('reads stored tag ids and mindset back', async () => {
+    const tagId = '00000000-0000-4000-8000-0000000000aa';
+    ddb.on(GetCommand).resolves({
+      Item: { ...storedItem('a'), setupTagIds: [tagId], mindset: 'calm' },
+    });
+    const res = await store().get('a', ID);
+    expect(res?.trade.setupTagIds).toEqual([tagId]);
+    expect(res?.trade.mistakeTagIds).toEqual([]);
+    expect(res?.trade.mindset).toBe('calm');
   });
 
   it('returns undefined when there is no item', async () => {

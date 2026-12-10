@@ -21,12 +21,12 @@ export const makeHandler =
     if (userId === undefined) return unauthorized();
 
     const id = z.uuid().safeParse(event.pathParameters?.id);
-    if (!id.success) return notFound();
+    if (!id.success) return notFound('Trade not found');
 
     try {
       // Ids are stored lowercase (randomUUID); z.uuid() also accepts uppercase.
       const deleted = await store.delete(userId, id.data.toLowerCase());
-      return deleted ? noContent() : notFound();
+      return deleted ? noContent() : notFound('Trade not found');
     } catch (err) {
       console.error('delete-trade failed', err);
       return internalError();

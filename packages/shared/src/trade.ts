@@ -13,6 +13,16 @@ export const InstrumentTypeSchema = z.enum(['stock', 'future']);
 /** UTC only ("Z"), seconds required, any number of fractional digits. */
 const IsoDateTimeSchema = z.iso.datetime();
 
+/** Tag ids on a trade: lowercased, at most 10, no repeats. */
+export const TagIdsSchema = z
+  .array(z.uuid().toLowerCase())
+  .max(10, 'Use at most 10 tags')
+  .refine((ids) => new Set(ids).size === ids.length, {
+    message: 'Each tag can only be added once',
+  });
+
+export const MindsetSchema = z.string().max(280);
+
 export const TradeFieldsSchema = z.object({
   id: z.uuid(),
   symbol: z.string().trim().min(1).max(12).toUpperCase(),
@@ -28,6 +38,9 @@ export const TradeFieldsSchema = z.object({
   plannedStop: PositiveDecimalStringSchema.optional(),
   plannedTarget: PositiveDecimalStringSchema.optional(),
   notes: z.string().max(5000).optional(),
+  setupTagIds: TagIdsSchema.default([]),
+  mistakeTagIds: TagIdsSchema.default([]),
+  mindset: MindsetSchema.optional(),
 });
 
 type TradeFields = z.infer<typeof TradeFieldsSchema>;

@@ -44,8 +44,9 @@ const tableNamed = (prefix: string): [string, Resource] =>
   ];
 const [tableId] = tableNamed('TradesTable');
 const [symbolsTableId, symbolsTable] = tableNamed('SymbolsTable');
+const [tagsTableId, tagsTable] = tableNamed('TagsTable');
 const functions = all('AWS::Lambda::Function').filter(([id]) =>
-  /^Api(Health|Me|CreateTrade|GetTrade|ListTrades|UpdateTrade|DeleteTrade|ListSymbols|PutSymbol|DeleteSymbol)Function[0-9A-F]{8}$/.test(
+  /^Api(Health|Me|CreateTrade|GetTrade|ListTrades|UpdateTrade|DeleteTrade|ListSymbols|PutSymbol|DeleteSymbol|ListTags|CreateTag|RenameTag|DeleteTag)Function[0-9A-F]{8}$/.test(
     id,
   ),
 );
@@ -69,20 +70,25 @@ const statementsOf = (name: string): Record<string, unknown>[] => {
 };
 const tableArn = { 'Fn::GetAtt': [tableId, 'Arn'] };
 const symbolsArn = { 'Fn::GetAtt': [symbolsTableId, 'Arn'] };
+const tagsArn = { 'Fn::GetAtt': [tagsTableId, 'Arn'] };
 
-test('stack has exactly one HTTP API, one stage, one authorizer and ten routes', () => {
+test('stack has exactly one HTTP API, one stage, one authorizer and fourteen routes', () => {
   expect(all('AWS::ApiGatewayV2::Api')).toHaveLength(1);
   expect(all('AWS::ApiGatewayV2::Stage')).toHaveLength(1);
   expect(all('AWS::ApiGatewayV2::Authorizer')).toHaveLength(1);
   expect(routes.map(([, r]) => r.Properties.RouteKey).sort()).toEqual([
     'DELETE /symbols/{root}',
+    'DELETE /tags/{id}',
     'DELETE /trades/{id}',
     'GET /health',
     'GET /me',
     'GET /symbols',
+    'GET /tags',
     'GET /trades',
     'GET /trades/{id}',
+    'PATCH /tags/{id}',
     'PATCH /trades/{id}',
+    'POST /tags',
     'POST /trades',
     'PUT /symbols/{root}',
   ]);
@@ -168,6 +174,10 @@ describe('routes and authorization', () => {
     'GET /symbols',
     'PUT /symbols/{root}',
     'DELETE /symbols/{root}',
+    'GET /tags',
+    'POST /tags',
+    'PATCH /tags/{id}',
+    'DELETE /tags/{id}',
   ])('%s uses the same JWT authorizer as GET /me', (key) => {
     const props = routeFor(key)?.[1].Properties;
     expect(props?.AuthorizationType).toBe('JWT');
@@ -198,8 +208,8 @@ describe('$default stage', () => {
 });
 
 describe('Lambda functions', () => {
-  test('there are exactly ten handler functions', () => {
-    expect(functions).toHaveLength(10);
+  test('there are exactly fourteen handler functions', () => {
+    expect(functions).toHaveLength(14);
   });
 
   test('all are arm64 on Node.js 22.x', () => {
@@ -213,7 +223,7 @@ describe('Lambda functions', () => {
     const roleIds = functions.map(([id]) =>
       roleIdOf(id.replace(/^Api/, '').replace(/Function[0-9A-F]{8}$/, '')),
     );
-    expect(new Set(roleIds).size).toBe(10);
+    expect(new Set(roleIds).size).toBe(14);
     for (const roleId of roleIds) {
       const role = template.toJSON().Resources[roleId];
       expect(role.Properties.Policies).toBeUndefined();
@@ -303,7 +313,7 @@ describe('Lambda functions', () => {
       all('AWS::DynamoDB::GlobalTable')
         .map(([id]) => id.replace(/[0-9A-F]{8}$/, ''))
         .sort(),
-    ).toEqual(['SymbolsTable', 'TradesTable']);
+    ).toEqual(['SymbolsTable', 'TagsTable', 'TradesTable']);
   });
 
   test('symbols table has the same removal policy as the trades table', () => {
@@ -352,6 +362,115 @@ describe('Lambda functions', () => {
     }
   });
 
+  test('ListTags can only Query the tags table', () => {
+    expect(statementsOf('ListTags')).toEqual([
+      { Action: 'dynamodb:Query', Effect: 'Allow', Resource: tagsArn },
+    ]);
+  });
+
+  test('CreateTag can only PutItem on the tags table', () => {
+    expect(statementsOf('CreateTag')).toEqual([
+      { Action: 'dynamodb:PutItem', Effect: 'Allow', Resource: tagsArn },
+    ]);
+  });
+
+  test('RenameTag can only GetItem, PutItem and DeleteItem on the tags table', () => {
+    expect(statementsOf('RenameTag')).toEqual([
+      {
+        Action: ['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem'],
+        Effect: 'Allow',
+        Resource: tagsArn,
+      },
+    ]);
+  });
+
+  test('DeleteTag can only GetItem and DeleteItem on the tags table', () => {
+    expect(statementsOf('DeleteTag')).toEqual([
+      {
+        Action: ['dynamodb:DeleteItem', 'dynamodb:GetItem'],
+        Effect: 'Allow',
+        Resource: tagsArn,
+      },
+    ]);
+  });
+
+  test('tag roles never reference the trades or symbols tables', () => {
+    for (const name of ['ListTags', 'CreateTag', 'RenameTag', 'DeleteTag']) {
+      const json = JSON.stringify(statementsOf(name));
+      expect(json).not.toContain(tableId);
+      expect(json).not.toContain(symbolsTableId);
+    }
+  });
+
+  test('no trade or symbol role references the tags table', () => {
+    for (const name of [
+      'Health',
+      'Me',
+      'CreateTrade',
+      'GetTrade',
+      'ListTrades',
+      'UpdateTrade',
+      'DeleteTrade',
+      'ListSymbols',
+      'PutSymbol',
+      'DeleteSymbol',
+    ]) {
+      expect(JSON.stringify(statementsOf(name))).not.toContain(tagsTableId);
+    }
+  });
+
+  test('tags table has pk/sk keys, on-demand billing and no indexes', () => {
+    expect(tagsTable.Properties.KeySchema).toEqual([
+      { AttributeName: 'pk', KeyType: 'HASH' },
+      { AttributeName: 'sk', KeyType: 'RANGE' },
+    ]);
+    expect(tagsTable.Properties.AttributeDefinitions).toEqual([
+      { AttributeName: 'pk', AttributeType: 'S' },
+      { AttributeName: 'sk', AttributeType: 'S' },
+    ]);
+    expect(tagsTable.Properties.BillingMode).toBe('PAY_PER_REQUEST');
+    expect(tagsTable.Properties.LocalSecondaryIndexes).toBeUndefined();
+    expect(tagsTable.Properties.GlobalSecondaryIndexes).toBeUndefined();
+    expect(tagsTable.Properties.TableName).toBeUndefined();
+  });
+
+  test('tags table has the same removal policy as the trades table', () => {
+    const resources = template.toJSON().Resources;
+    const policy = (id: string) => ({
+      deletion: resources[id].DeletionPolicy,
+      replace: resources[id].UpdateReplacePolicy,
+    });
+    expect(policy(tagsTableId)).toEqual(policy(tableId));
+  });
+
+  test('each tag route targets its own function', () => {
+    const resources = template.toJSON().Resources;
+    const targetFunction = (key: string) => {
+      const target = JSON.stringify(routeFor(key)?.[1].Properties.Target).match(
+        /"Ref":"([A-Za-z0-9]+)"/,
+      )?.[1] as string;
+      const integration = resources[target] as Resource;
+      return JSON.stringify(integration.Properties.IntegrationUri);
+    };
+    const expected: [string, string][] = [
+      ['GET /tags', 'ListTags'],
+      ['POST /tags', 'CreateTag'],
+      ['PATCH /tags/{id}', 'RenameTag'],
+      ['DELETE /tags/{id}', 'DeleteTag'],
+    ];
+    for (const [key, name] of expected) {
+      expect(targetFunction(key)).toContain(`Api${name}Function`);
+    }
+  });
+
+  test('tag functions get TABLE_NAME referencing the tags table', () => {
+    for (const name of ['ListTags', 'CreateTag', 'RenameTag', 'DeleteTag']) {
+      expect(functionNamed(name)[1].Properties.Environment.Variables).toEqual({
+        TABLE_NAME: { Ref: tagsTableId },
+      });
+    }
+  });
+
   test('trade functions get TABLE_NAME referencing the table', () => {
     for (const name of [
       'CreateTrade',
@@ -373,14 +492,14 @@ describe('Lambda functions', () => {
     const groups = all('AWS::Logs::LogGroup').filter(([id]) =>
       id.startsWith('Api'),
     );
-    expect(groups).toHaveLength(10);
+    expect(groups).toHaveLength(14);
     for (const [, g] of groups) {
       expect(g.Properties.RetentionInDays).toBe(30);
     }
     const referenced = functions.map(
       ([, f]) => f.Properties.LoggingConfig?.LogGroup,
     );
-    expect(referenced).toHaveLength(10);
+    expect(referenced).toHaveLength(14);
     expect(referenced).toEqual(
       expect.arrayContaining(groups.map(([id]) => ({ Ref: id }))),
     );

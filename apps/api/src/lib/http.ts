@@ -20,7 +20,7 @@ export const json = (
 const error = (statusCode: number, body: ErrorBody) => json(statusCode, body);
 
 export const unauthorized = () => error(401, { message: 'Unauthorized' });
-export const notFound = () => error(404, { message: 'Trade not found' });
+export const notFound = (message: string) => error(404, { message });
 export const internalError = () => error(500, { message: 'Internal error' });
 export const badRequest = (message: string) => error(400, { message });
 
@@ -33,8 +33,7 @@ export const validationError = (message: string, err: z.ZodError) => {
   return error(400, { message, fieldErrors, formErrors });
 };
 
-export const conflict = () =>
-  error(409, { message: 'Trade changed while saving' });
+export const conflict = (message: string) => error(409, { message });
 
 /** 204: no body and no content-type. */
 export const noContent = (): APIGatewayProxyStructuredResultV2 => ({

@@ -33,6 +33,9 @@ const view = (over: Record<string, unknown> = {}) => ({
   createdAt: '2026-11-19T14:31:00.000Z',
   updatedAt: '2026-11-19T14:31:00.000Z',
   metrics: {},
+  // The server always sends these, empty when a trade has no tags.
+  setupTagIds: [],
+  mistakeTagIds: [],
   ...over,
 });
 

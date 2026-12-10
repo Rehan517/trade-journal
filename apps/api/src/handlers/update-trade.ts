@@ -20,6 +20,7 @@ import {
   unauthorized,
   validationError,
 } from '../lib/http.js';
+import { nextUpdatedAt } from '../lib/updated-at.js';
 import { TradeConflictError, TradeNotFoundError } from '../lib/trade-store.js';
 
 export const makeHandler =
@@ -32,7 +33,7 @@ export const makeHandler =
 
     // Checked before the body: a bad id is 404 even with a bad body.
     const id = z.uuid().safeParse(event.pathParameters?.id);
-    if (!id.success) return notFound();
+    if (!id.success) return notFound('Trade not found');
 
     let raw: unknown;
     try {
@@ -52,7 +53,7 @@ export const makeHandler =
       const stored = await store.get(userId, id.data.toLowerCase(), {
         consistent: true,
       });
-      if (!stored) return notFound();
+      if (!stored) return notFound('Trade not found');
 
       const merged = TradeSchema.safeParse(
         applyTradePatch(stored.trade, patch.data),
@@ -68,22 +69,12 @@ export const makeHandler =
       );
       return json(200, toTradeView(merged.data, stored.createdAt, updatedAt));
     } catch (err) {
-      if (err instanceof TradeNotFoundError) return notFound();
-      if (err instanceof TradeConflictError) return conflict();
+      if (err instanceof TradeNotFoundError) return notFound('Trade not found');
+      if (err instanceof TradeConflictError)
+        return conflict('Trade changed while saving');
       console.error('update-trade failed', err);
       return internalError();
     }
   };
-
-/**
- * `updatedAt` is the version the next write is conditional on, so it must
- * change on every write. Now, unless now isn't later than the stored value
- * (two writes in one millisecond, or a clock behind the last writer's): then
- * 1 ms after it.
- */
-export function nextUpdatedAt(now: Date, stored: string): string {
-  const floor = Date.parse(stored) + 1;
-  return new Date(Math.max(now.getTime(), floor)).toISOString();
-}
 
 export const handler = makeHandler({ store: defaultStore });

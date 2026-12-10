@@ -61,6 +61,14 @@ export class InfraStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.DESTROY, // dev only
     });
 
+    // Per-user tags and their name claims. Keys only, no indexes.
+    const tagsTable = new dynamodb.TableV2(this, 'TagsTable', {
+      partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
+      billing: dynamodb.Billing.onDemand(),
+      removalPolicy: cdk.RemovalPolicy.DESTROY, // dev only
+    });
+
     const web = new WebHosting(this, 'Web');
 
     const auth = new Auth(this, 'Auth', { webUrl: web.url });
@@ -71,6 +79,7 @@ export class InfraStack extends cdk.Stack {
       userPoolClient: auth.userPoolClient,
       table: tradesTable,
       symbolsTable,
+      tagsTable,
     });
 
     // Created last so later constructs can add sources (config.json).
