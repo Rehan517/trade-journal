@@ -22,7 +22,8 @@ settings) here and don't change the earlier sections without updating them.
 | #40, #41 | Redesign: date range, planned R:R, form in a dialog ([calendar](calendar.md)) | Done    |
 | #8       | Trade list                                                                    | Done    |
 | #9       | Edit, close, delete                                                           | Done    |
-| #10      | Symbol point values                                                           | This PR |
+| #10      | Symbol point values                                                           | Done    |
+| #11      | Tag IDs and mindset note ([tags](tags.md#decisions-11))                       | This PR |
 
 ## Additions beyond issue #5
 
@@ -101,6 +102,9 @@ added by #5. The rest are unchanged.
 | `plannedStop`    | positive decimal string            | No               | **New.** Must be on the losing side of entry                 |
 | `plannedTarget`  | positive decimal string            | No               | **New.** Must be on the winning side of entry                |
 | `notes`          | string, max 5000                   | No               |                                                              |
+| `setupTagIds`    | array of UUIDs                     | Defaults `[]`    | **#11**, see [tags.md](tags.md#decisions-11)                 |
+| `mistakeTagIds`  | array of UUIDs                     | Defaults `[]`    | **#11**, see [tags.md](tags.md#decisions-11)                 |
+| `mindset`        | string, max 280                    | No               | **#11**, see [tags.md](tags.md#decisions-11)                 |
 
 - `fees` uses `.default('0')`: the parsed `Trade` always has it, and input may
   leave it out. Paper trades log `"0"`.
