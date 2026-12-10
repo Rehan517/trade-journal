@@ -45,8 +45,13 @@ starts.
    name is trimmed, and every run of whitespace inside it becomes one
    space. It must then be 1 to 40 characters and contain no control
    characters (`\p{Cc}`). The cleaned name is what's stored and shown.
+   Its name key (decision 4) must also be at most 200 bytes of UTF-8,
+   otherwise `Name is too long`. NFKC can turn one character into up to
+   18, and the claim's sort key would pass DynamoDB's 1024-byte limit.
+   Ordinary names, even 40 characters of emoji, stay under it.
 4. **Names are unique per user and kind, ignoring case.**
-   `tagNameKey(name)` is the cleaned name, Unicode NFKC-normalized, then
+   `tagNameKey(name)` is the name Unicode NFKC-normalized, then trimmed
+   with whitespace runs collapsed again (NFKC can produce spaces), then
    `toLowerCase()`. Two tags of one kind can't share a key, so `FOMO` and
    `fomo` clash. A setup and a mistake can share a name, since they're
    separate lists.
@@ -148,6 +153,8 @@ A `TransactWriteItems` call is authorized by the actions inside it
   2. Put its claim, conditional on `attribute_not_exists(sk)`.
 
   If the claim's condition fails, the answer is 409 "Tag already exists".
+  If DynamoDB cancels it with `TransactionConflict` (another write to the
+  same claim in flight), it's 409 "Tag changed while saving".
 
 - **`PATCH /tags/{id}`** takes `RenameTagRequestSchema`, `{ name }`,
   `.strict()`. It reads the tag with `ConsistentRead`, then:
@@ -208,13 +215,17 @@ A `TransactWriteItems` call is authorized by the actions inside it
 | Body isn't JSON                                    | 400    | `{ message: "Body must be valid JSON" }`              |
 | Body fails `CreateTagRequestSchema` / `RenameTag…` | 400    | `{ message: "Invalid tag", fieldErrors, formErrors }` |
 | The name's key is already used in that kind        | 409    | `{ message: "Tag already exists" }`                   |
-| `PATCH` or `DELETE` lost a race with another write | 409    | `{ message: "Tag changed while saving" }`             |
+| A write lost a race with another write             | 409    | `{ message: "Tag changed while saving" }`             |
 | Not found, another user's, or a non-UUID `id`      | 404    | `{ message: "Tag not found" }`                        |
 | DynamoDB error or a stored item fails parsing      | 500    | `{ message: "Internal error" }`                       |
 
 - The two 409s have different messages, so #12 can tell "pick the
   existing tag" apart from "reload and try again". On "Tag already exists"
   the client reloads `GET /tags` and uses the tag with the same key.
+- A lost race is a lost condition on the tag, or a `TransactionConflict`
+  cancellation at any position (two transactions on one item at once).
+  Rename and delete then read the tag again and answer 404 or 409, as
+  above. Reasons are matched by position and code, never by message.
 - `notFound()` and `conflict()` in `apps/api/src/lib/http.ts` take the
   message, so the trade and tag handlers share them.
 - `POST /trades` and `PATCH /trades/{id}` report the new field rules with
