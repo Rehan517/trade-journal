@@ -1,7 +1,7 @@
 # Spec: tags
 
-Status: #11 draft, awaiting review · Issues: #11 (API), #12 (UI) ·
-Last updated: 2026-12-10
+Status: #11 shipped (#55) · #12 draft, awaiting review · Issues: #11 (API),
+#12 (UI) · Last updated: 2026-12-14
 
 ## Summary
 
@@ -17,8 +17,8 @@ mindset field to the form, and its own UI section here. Areas for #11:
 
 | Issue | Section                                  | Status  |
 | ----- | ---------------------------------------- | ------- |
-| #11   | Tag model, API, trade fields, infra      | This PR |
-| #12   | Pickers, mindset field, tags on the list | Later   |
+| #11   | Tag model, API, trade fields, infra      | Shipped |
+| #12   | Pickers, mindset field, tags on the list | This PR |
 
 ## Additions beyond issue #11
 
@@ -315,9 +315,421 @@ A `TransactWriteItems` call is authorized by the actions inside it
 - Filtering trades by tag (#16) and the by-setup and by-mistake stats
   (#18).
 
+## Pickers, mindset and tags on the list (#12)
+
+The form gains a **Setups** picker, a **Mistakes** picker and a
+**Mindset** field. The trade list shows each trade's tags, and Settings
+gains a place to rename and delete them. Everything lives in `apps/web`.
+**No API, shared schema or infra changes:** the routes and trade fields
+are #11's, and the form validates with `CreateTradeRequestSchema` as
+before (trades.md #7 decision 2). Tag names are checked in the browser
+with `TagNameSchema`.
+
+The acceptance bar is the issue's: tagging a trade adds no more than a
+couple of taps. Picking an existing tag is one tap or one key press per
+tag, and a new one is its name and Enter.
+
+### Additions beyond issue #12
+
+The issue doesn't ask for these. Strike any I don't want before the code
+starts.
+
+| Addition                                                            | Why                                                                                                                                |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| A **Tags** section on the Settings page to rename and delete tags   | The issue says the suggested tags are "all editable", and #11 left rename and delete to #12. The picker stays one-tap (decision 3) |
+| Typing a name that already exists picks that tag instead of failing | `fomo` when `FOMO` exists is the same mistake (#11 decision 4). Picking it is what the trader meant                                |
+| Text left in an add field is added when the trade is saved          | Typing `Breakout` then pressing Ctrl+Enter shouldn't silently save the trade without it                                            |
+| The first change to a tag list drops IDs of deleted tags            | They're invisible (#11 decision 9). Sending them back keeps dead IDs on the trade forever                                          |
+| Chip styling settled in the design system                           | system.md left it to #12, and the starting point's 32px height is under the 44px tap floor                                         |
+
+### Decisions (#12)
+
+1. **A picker is a row of chips, one per tag of its kind, plus an add
+   field.** Every tag is on screen, so picking one is a single tap, with no
+   menu to open or list to search. Chips are in `GET /tags` order (by name,
+   ignoring case). A trader with dozens of setups gets several rows of
+   chips. That's accepted for the MVP; filtering by typing is out of scope.
+
+   Options considered:
+
+   | Option                                    | Why not                                                                      |
+   | ----------------------------------------- | ---------------------------------------------------------------------------- |
+   | Combobox: type to filter, pick from list  | Two or three taps per tag on a phone (open, scroll or type, pick)            |
+   | Native `<select multiple>`                | Unusable on desktop without Ctrl-click, and can't create a tag inline        |
+   | Show only recent tags, "More…" for others | Another tap for the rest, and "recent" needs a store of what was picked when |
+
+2. **Tags are created as soon as they're added, not when the trade is
+   saved.** Enter in the add field sends `POST /tags`, and the new chip
+   appears picked. Creating at save time would turn one save into several
+   requests that can half fail. The cost is that a tag added to a trade
+   that's then discarded stays in the list. Tags are cheap, and it can be
+   deleted on the Settings page.
+3. **Rename and delete live on the Settings page, not in the picker.** A
+   chip does one thing on tap, which keeps tagging fast and keeps a
+   destructive action out of the form. Settings already holds per-user
+   lists the trader manages (#10's point values).
+4. **The form holds tag IDs exactly as the trade stores them.**
+   `FormValues` gains `setupTagIds: string[]`, `mistakeTagIds: string[]`
+   and `mindset: string`. Edit and Close start from the trade's arrays as
+   stored, deleted IDs included. Chips show `resolveTags(ids, tags, kind)`.
+   - **Picking** a chip appends its ID. **Unpicking** removes it. Either
+     way the new array is built from the resolved IDs, so the first change
+     drops IDs that aren't current tags (deleted, or another user's).
+   - Untouched arrays are equal to the trade's, so they're never in the
+     diff and never dirty. An edit to the notes alone doesn't clean up
+     dead IDs. That's harmless (#11 decision 8).
+5. **Bodies** (trades.md #7 decision 12, #9 decision 10):
+   - **New trade:** an empty tag array is left out (the schema defaults it
+     to `[]`), and so is an empty mindset.
+   - **Edit and Close:** an array is sent when its IDs or their order
+     differ from the original. A list cleared to nothing is sent as `[]`,
+     never `null`: `UpdateTradeRequestSchema` rejects a `null` array. A
+     mindset cleared to empty is sent as `null`, like notes.
+6. **Suggested mistakes** are FOMO, Moved stop, Revenge trade and
+   Oversized. Each shows as a suggestion chip while the trader has no
+   mistake tag with its `tagNameKey`. Picking one creates it with
+   `POST /tags`, then picks it, so after first use it's an ordinary tag
+   that can be renamed or deleted. Nothing is created until it's picked.
+   Setups have no suggestions: setups are personal, mistakes are common.
+   See the open questions for a deleted suggestion coming back.
+7. **Tags load once per sign-in** with a `useTags` hook, the pattern of
+   `useSymbols` (#10 decision 10). It's shared by the dialog, the trade
+   list and Settings, and it applies creates, renames and deletes to its
+   list without a reload. It reloads only on Retry, or on a 409 "Tag
+   already exists" (#11 errors).
+8. **Mindset is a textarea**, like Notes, so Enter adds a line
+   and Ctrl+Enter saves (trades.md #7 decision 14). It isn't trimmed
+   (#11 decision 10).
+9. **On the trade list, setups and mistakes look different**: setups are
+   filled chips, mistakes are outlined. In the form the picker's label says
+   which is which, but a list row has no label. Neither is coloured (the
+   design system's chip rule: a mistake is a fact, not an alarm).
+
+### Form
+
+The pickers and Mindset go between Stop | Target and Notes, so Tab order
+is the reading order (trades.md #7 decision 14):
+
+```
+│ Stop  [4995     ] optional      Target [5020   ] optional│
+│ Setups                                          optional │
+│ (Breakout ✓) (Opening range) (VWAP reclaim) [New setup ] │
+│ Mistakes                                        optional │
+│ (FOMO ✓) (Moved stop) ┆+ Revenge trade┆ ┆+ Oversized┆    │
+│ [New mistake  ]                                          │
+│ Mindset [                       ] Notes [               ]│
+```
+
+- **Rows** (≥ 640px): Setups (full row), Mistakes (full row), then
+  Mindset | Notes side by side, each 3 rows tall. Below 640px each takes a
+  full row: Setups, Mistakes, Mindset, Notes.
+- **Height:** the 1280 × 800 "nothing scrolls" rule (trades.md #7) holds
+  with one row of chips per picker. More rows scroll the field area. The
+  header, result strip and footer stay put, so Save is always on screen.
+- **Labels:** "Setups" and "Mistakes" are each a `<fieldset>` legend,
+  styled as a field label, with "optional" on the right.
+
+#### Chips
+
+| State               | Look                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| Not picked          | 36px tall, 8px radius, `--cell` fill, 1px `--line-strong` border, `--t-body` in `--ink`        |
+| Picked              | `--ink` fill, `--bg` text, a ✓ after the name                                                  |
+| Suggestion          | Transparent fill, 1px **dashed** `--line-strong` border, `--ink-label` text, a `+` before name |
+| Adding              | As not picked, with "Adding…" for the name and `aria-busy="true"`                              |
+| Unavailable (limit) | Dashed border, `--ink-faint` text, `aria-disabled="true"`                                      |
+
+- Chips are `<button type="button" aria-pressed>`. A suggestion's name is
+  "Add FOMO", and it isn't pressed.
+- 8px gaps both ways. Each chip's hit area is 44px tall (4px of padding
+  above and below the visible 36px), so adjacent rows' areas just meet,
+  and at least 44px wide.
+- A name is never cut: a 40-character name wraps inside its chip.
+- The ✓ and `+` are the non-colour cue for picked and suggested.
+
+#### Keyboard
+
+- Each picker's chips are **one Tab stop** with a roving `tabindex`, as
+  the segmented control is. Arrow keys move between chips, wrapping,
+  and Home and End go to the first and last. Space or Enter toggles the
+  chip. Tab enters on the first picked chip, or the first chip.
+- The add field is the picker's second Tab stop. Enter there:
+  - **Empty, or only spaces:** moves to the next field, as Enter does
+    everywhere else. Save ignores a field of only spaces too.
+  - **Text:** adds the tag (below). Focus stays in the field, so a second
+    tag can be typed straight away.
+- A picker with no tags yet (and, for Setups, no suggestions) is just the
+  add field.
+
+#### Adding a tag
+
+The add field is a boxed input, 200px wide on ≥ 640px and full width
+below, with the placeholder "New setup" / "New mistake",
+`enterkeyhint="done"`, `autocomplete="off"` and a max length of 80, so a
+pasted name with extra spaces still cleans down to 40. Its label is
+visually hidden: "New setup name" / "New mistake name".
+
+1. The text is parsed with `TagNameSchema`. A failure shows its copy
+   (below) under the field and sends nothing.
+2. If a tag of this kind has the same `tagNameKey`, it's picked (or stays
+   picked) and the field clears. Nothing is sent.
+3. Otherwise `POST /tags` with `{ kind, name }`. The field is read-only
+   and a chip reading "Adding…" sits at the end of the row.
+   - **201:** the tag joins the list at its sorted place, picked. The
+     field clears.
+   - **409 "Tag already exists":** `useTags` reloads, and the tag with the
+     same key is picked. If it isn't there (deleted in between), the field
+     shows "Couldn't add the tag. Try again." and keeps the text.
+   - **400:** the field shows the name copy below. Shouldn't happen.
+   - **401:** the session alert (trades.md #7 saving step 5).
+   - **Anything else:** "Couldn't add the tag. Check your connection and
+     try again." under the field, and the text stays.
+4. A suggestion chip runs steps 3 onward with its own name.
+
+While a tag is being added, Save is disabled and the shortcut does
+nothing, as while saving.
+
+**Save with text in an add field:** Save (or Ctrl+Enter) validates the
+form as before, and an add field's text is validated with it. If all is
+valid, each add field with text is added (steps 2 and 3), then the trade is
+sent with those tags. If an add fails, nothing is sent, the error is under
+its field and focus moves there.
+
+#### The 10-tag limit
+
+With 10 tags picked in one picker, its other chips (suggestions included)
+and its add field become unavailable, and a hint under the picker reads
+"Up to 10 setups per trade." / "Up to 10 mistakes per trade." in
+`--t-hint`, `--ink-faint`. Unpicking one brings them back.
+
+#### Loading and errors
+
+| `useTags` state | Pickers show                                                                                  |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| Loading         | "Loading tags…" in a `role="status"` in each picker, and the add fields read-only             |
+| Failed          | The Setups picker shows "Couldn't load your tags." with **Retry** (quiet). Mistakes is hidden |
+| 401             | The session alert, as for a save                                                              |
+
+The trade can still be saved while tags are loading or failed. The arrays
+can't change then, so an edit doesn't send them (decision 4).
+
+#### Mindset
+
+| Cell    | Body field | Input                                       | Required |
+| ------- | ---------- | ------------------------------------------- | -------- |
+| Mindset | `mindset`  | `textarea`, 3 rows, max 280, no placeholder | No       |
+
+- Below the field, a count "248 / 280" in `--t-hint`, `--ink-faint`
+  appears once 240 characters are typed, linked with `aria-describedby`.
+  It isn't live-announced.
+
+#### Error copy
+
+Added to the form's table (trades.md #7 decision 3). The coverage test
+checks these messages too.
+
+| Field / message                                           | Form shows                                    |
+| --------------------------------------------------------- | --------------------------------------------- |
+| `mindset` too long                                        | Mindset notes are 280 characters or fewer.    |
+| `setupTagIds` "Use at most 10 tags"                       | Pick up to 10 setups.                         |
+| `mistakeTagIds` "Use at most 10 tags"                     | Pick up to 10 mistakes.                       |
+| `…TagIds` "Each tag can only be added once"               | (Can't happen from the pickers. Shown as is.) |
+| `…TagIds.<n>` not a UUID                                  | (Can't happen from the pickers. Shown as is.) |
+| Tag name "Use at most 40 characters" / "Name is too long" | Tag names are 40 characters or fewer.         |
+| Tag name "Must not contain control characters"            | Tag names can't contain tabs or line breaks.  |
+
+A server 400 on a tag array path goes to that picker's error slot, under
+the chips.
+
+#### Dialog
+
+- **Discard question:** the tag arrays, Mindset and text in an add field
+  all count as changes, in every mode. Discarding doesn't delete tags
+  created while the dialog was open (decision 2).
+- **Remembered defaults** (trades.md #7 decision 6) don't change: tags and
+  mindset start empty on every New trade.
+
+### Trade list
+
+```
+│ Nov 19 · 09:41  MES   ▲ Long   2   +$98.76  +1.98 R  Closed  (Breakout) ┆FOMO┆ +1 │
+```
+
+- **Desktop (≥ 900px):** a **Tags** column after Status, left aligned. It
+  shows up to three chips, setups first, then mistakes, each in the
+  trade's order, then "+N" for the rest.
+- **640px to 899px:** the column shows one chip and "+N".
+- **Phone cards:** a third line with every tag, wrapping, only when the
+  trade has any.
+- **List chips** are 24px tall, `--t-hint`, 6px radius, no ✓. Setups:
+  `--raised` fill, `--ink` text, no border. Mistakes: transparent, 1px
+  `--line-strong` border, `--ink-label` text. They aren't buttons, and the
+  row's stretched edit button still covers them.
+- **Screen readers:** the cell reads "Setups: Breakout. Mistakes: FOMO,
+  and 1 more." with visually hidden prefixes. "+1" has the hidden text
+  "and 1 more".
+- A trade with no current tags shows an empty cell, not "—": "—" means a
+  value that doesn't exist yet.
+- Tags come from `useTags`. While it's loading or failed, the cells are
+  empty and the list shows no extra alert. The form has the Retry.
+- The column header is "TAGS". The caption doesn't change.
+
+### Settings page: tags
+
+Two sections after Point values, **Setups** and **Mistakes**, each its own
+table panel with the #8 styling:
+
+```
+Setups
+┌──────────────────────────────────────────────┐
+│ Breakout                      [Rename] Delete │
+│ Opening range                 [Rename] Delete │
+└──────────────────────────────────────────────┘
+Mistakes
+┌──────────────────────────────────────────────┐
+│ FOMO                          [Rename] Delete │
+│ Delete Moved stop? It comes off every trade   │
+│ it's on. This can't be undone.                │
+│                      [Keep tag] [Delete tag]  │
+└──────────────────────────────────────────────┘
+```
+
+- **Rows** are the kind's tags in `GET /tags` order. Captions (for screen
+  readers): "Your setup tags" / "Your mistake tags". There's one column
+  (Name) and the buttons, so no header row is shown.
+- **Empty:** "No setups yet. Add one when you log a trade." (and the same
+  for mistakes). Suggestions aren't listed here.
+- **Rename** (ghost) works like a point value's Edit (#10): the name
+  becomes a boxed field with **Save** and **Cancel**, Enter saves, Esc
+  cancels, and focus returns to Rename. Client checks and copy are the
+  add field's. Save sends `PATCH /tags/{id}` with `{ name }`.
+  - **200:** the row updates. Toast "Tag renamed". A same-key change of
+    case (`fomo` → `FOMO`) is an ordinary rename.
+  - **409 "Tag already exists":** "You already have a mistake called
+    FOMO." under the field, naming the existing tag as stored. The text
+    stays.
+  - **409 "Tag changed while saving":** "This tag changed while you were
+    saving." and `useTags` reloads. The field keeps the text.
+  - **404:** the row goes (reload), and the toast says "That tag had
+    already been deleted."
+- **Delete** (danger) swaps the row's buttons for the question
+  **Delete Moved stop? It comes off every trade it's on. This can't be
+  undone.** with **Keep tag** (ghost, focused) and **Delete tag**
+  (danger). Esc and Keep tag go back with focus on Delete.
+  - **204 or 404:** the row goes. Toast "Tag deleted". Focus moves to the
+    next row's Rename, or the previous one's, or the section heading if
+    the list is now empty.
+  - **409:** "This tag changed while you were deleting. Try again." in the
+    row, and `useTags` reloads.
+  - **401:** the session alert. **Anything else:** "Couldn't delete the
+    tag. Check your connection and try again." in the row, and the
+    question stays.
+- Tags can't be added here (out of scope). Loading, failed and 401 states
+  follow #10's Settings states, with "Loading tags…" and "Couldn't load
+  your tags." with Retry.
+- Below 640px Rename and Delete go on a second line under the name.
+  Nothing scrolls sideways at 320px, even with a 40-character name.
+
+### Web code
+
+- `api.ts` gains `listTags`, `createTag`, `renameTag` and `deleteTag`, in
+  the pattern of the symbol functions. `deleteTag` resolves on a 204 or a 404. The error body is read for 409 as well as 400, so callers can tell
+  "Tag already exists" from "Tag changed while saving" by the parsed
+  message.
+- `useTags(apiUrl, token, fetchFn?)` returns `{ tags, status, retry,
+reload, applyCreated, applyRenamed, applyRemoved }`. `status` is
+  `loading`, `ready`, `error` or `session`. Changes made while a load is
+  in flight are kept when it lands, as in `useSymbols`.
+- `tradeFormModel.ts`: `FormValues`, `buildBody`, `valuesFromTrade`,
+  `diffBody` and the dirty fields gain the three fields (decisions 4 and
+  5). `diffBody` compares arrays by contents and order.
+- `SUGGESTED_MISTAKES` and the picker live in `TagPicker.tsx`. The list
+  chips are a small `TradeTags` component used by the table and the cards.
+
+### Automated tests (#12)
+
+Vitest and Testing Library, with a stubbed `fetch` that serves
+`GET /tags`.
+
+- **Picking (acceptance):** on New trade, pick Breakout and FOMO with one
+  click each and save. The body has `setupTagIds: [breakoutId]` and
+  `mistakeTagIds: [fomoId]`. Clicking a picked chip unpicks it, and
+  `aria-pressed` follows.
+- **Keyboard:** Tab reaches each picker once, arrows move and wrap, Home
+  and End work, Space and Enter toggle. Enter in an empty add field moves
+  to the next field. Tab order is Stop, Target, Setups chips, New setup,
+  Mistakes chips, New mistake, Mindset, Notes.
+- **Inline creation (acceptance):** type "Opening range", press Enter: one
+  `POST /tags` with `{ kind: "setup", name: "Opening range" }`, the chip
+  appears picked in sorted order, the field clears and keeps focus.
+  " opening RANGE " when Opening range exists picks it and sends
+  nothing. A 409 reloads and picks the existing tag. A 500 shows the
+  connection copy and keeps the text. A 41-character name shows "Tag names
+  are 40 characters or fewer." and sends nothing.
+- **Save with text in the add field:** the tag is created, then the trade
+  is sent with its ID. If the create fails, no trade is sent.
+- **Removing (acceptance):** Edit a trade with two setups, unpick one,
+  save: the patch has `setupTagIds` with one ID. Unpick both: `[]`, not
+  `null`. Change only the notes: the patch has no tag arrays.
+- **Deleted IDs:** a trade with a deleted tag ID shows no chip for it.
+  Picking another tag sends only current IDs. Not touching tags sends no
+  array.
+- **Suggestions:** a user with no mistake tags sees four suggestion chips.
+  Picking "Add FOMO" creates it and picks it. A user with a `fomo` tag
+  sees no FOMO suggestion. Setups have none.
+- **Limit:** with 10 setups picked, the other chips and the add field are
+  unavailable and the hint shows. Unpicking one restores them.
+- **Mindset:** sent on create, left out when empty, `null` when cleared on
+  edit, the counter appears at 240, and 281 characters shows the copy.
+- **States:** loading and failed tags with Retry. The trade still saves
+  without tags. A 401 from `GET /tags` shows the session alert.
+- **Dialog:** picking a tag or typing a mindset makes Cancel ask to
+  discard.
+- **Error copy coverage:** includes the new messages.
+- **Trade list:** chips in trade order, setups then mistakes, "+N" past
+  the limit, the screen reader text, nothing for deleted IDs, an empty
+  cell for no tags.
+- **Settings:** rename with Enter and Esc, focus after each, the three
+  409 and 404 outcomes, delete with its question and focus after it, and
+  the empty, loading and error states.
+- **`useTags`:** loads once per sign-in, applies changes, keeps changes
+  made during a load, reloads on Retry.
+- **`api.ts`:** the four requests and each status, with the 409 message
+  in the error body.
+
+### Manual check
+
+- **Taps (acceptance):** log a closed trade on a phone with one existing
+  setup and one existing mistake. Tagging adds two taps. Adding a new
+  setup adds its name and one tap.
+- **Desktop:** the same trade by keyboard only, still under a minute. At
+  1280 × 800 with one row of chips per picker, nothing scrolls.
+- **Widths:** the form, list and Settings at 1280px, 768px, 375px and
+  320px, with a 40-character tag name. Nothing scrolls sideways.
+- **Screen reader** (VoiceOver): a picker reads its legend, and each chip
+  reads its name and pressed state.
+
+### Out of scope for #12
+
+- Filtering chips by typing, ordering by most used, and remembering the
+  last trade's tags.
+- Adding tags on the Settings page, merging tags and changing a tag's
+  kind (#11 decision 2).
+- Tags on the calendar, filtering the list by tag (#16) and the tag stats
+  (#18).
+- Colours or icons per tag.
+
 ## Open questions
 
 - Is losing a deleted tag's history acceptable (decision 7)? This spec
   says yes: tags are cheap to make and a delete is usually a typo or a
   duplicate. If a deleted tag's history is ever missed, archive is the
   next step, and the stored IDs make it possible without migrating trades.
+- A deleted suggestion comes back as a suggestion (#12 decision 6): delete
+  Oversized and its dashed chip reappears. The issue says suggestions are
+  "on first use", but first use can't be told apart from "deleted them
+  all" without storing a flag. This spec accepts it: a suggestion costs
+  nothing until it's picked. If it grates, a per-user "hide suggestions"
+  flag is the fix, and it needs an API field.
+- Should the list show tags between 640px and 899px at all (#12, one chip
+  and "+N")? Hiding the column there would give the numbers more room.

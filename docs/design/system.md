@@ -417,10 +417,18 @@ without colour.
 
 #### Tag chips (setup, mistake)
 
-Decided by #12. Starting point: 32px tall, 8px radius, `--cell` fill, 1px
-`--line-strong` border, `--t-label`; selected gets an `--ink` fill, `--bg`
-text and a ✓. Mistakes look the same as setups: a mistake is a fact to
-count, not an alarm, so it isn't red (kept).
+Decided by #12 ([tags.md](../spec/tags.md#chips)).
+
+- **Picker chips** (form): 36px tall with a 44px hit area, 8px radius,
+  8px gaps, `--cell` fill, 1px `--line-strong` border, `--t-body`.
+  Picked: `--ink` fill, `--bg` text and a ✓. Suggestion: dashed border,
+  `--ink-label` text, a `+` before the name.
+- **List chips** (trade list): 24px, 6px radius, `--t-hint`, not
+  buttons. Setups are filled `--raised`; mistakes are outlined in
+  `--line-strong` with `--ink-label` text, since a row has no label to say
+  which is which.
+- Mistakes are never red: a mistake is a fact to count, not an alarm
+  (kept). The ✓, `+`, fill and outline are the cues, never colour.
 
 ### Tables
 
@@ -496,7 +504,6 @@ Motion only answers something the trader did. Nothing moves on its own.
 
 ## Open questions
 
-- Chip styling for setup and mistake tags (#12).
 - Should the trade detail (#13) be a side panel or a page? For #9, the
   list opens a trade in the same dialog as New trade, for editing
   ([trades.md](../spec/trades.md#edit-close-and-delete-9)).
